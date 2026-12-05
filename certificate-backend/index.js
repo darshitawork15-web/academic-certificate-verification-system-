@@ -151,28 +151,41 @@ app.get("/certificates/:certificateId", async (req, res) => {
 
 app.get("/certificates/:certificateId/verify", async (req, res) => {
     try {
-        const certificate = await Certificate.findOne({
-            certificateId: req.params.certificateId
-        });
+        const certificateId = req.params.certificateId.trim();
+        const certificate = await Certificate.findOne({ certificateId });
 
-        if (!certificate) {
-            return res.status(404).json({
-                valid: false,
-                message: "Certificate not found in database"
+        // Details are in this database: compare their fingerprint with the blockchain.
+        if (certificate) {
+            const valid = await contract.verifyCertificate(
+                certificate.certificateId,
+                certificate.certificateHash
+            );
+            return res.json({
+                certificateId: certificate.certificateId,
+                valid,
+                message: valid
+                    ? "Certificate verified successfully on blockchain"
+                    : "Certificate is not valid on blockchain"
             });
         }
 
-        const valid = await contract.verifyCertificate(
-            certificate.certificateId,
-            certificate.certificateHash
-        );
+        // Not in this laptop's database: ask the blockchain directly.
+        const record = await contract.certificates(certificateId);
+
+        if (record.issueDate === 0n) {
+            return res.status(404).json({
+                valid: false,
+                message: "Certificate not found on the blockchain or in the database"
+            });
+        }
 
         res.json({
-            certificateId: certificate.certificateId,
-            valid,
-            message: valid
-                ? "Certificate verified successfully on blockchain"
-                : "Certificate is not valid on blockchain"
+            certificateId,
+            valid: record.isValid,
+            issuer: record.issuer,
+            issueDate: record.issueDate.toString(),
+            certificateHash: record.certificateHash,
+            message: "Certificate is registered on the Sepolia blockchain. Student details are not in this database, so only the registration was checked."
         });
     } catch (error) {
         res.status(500).json({
