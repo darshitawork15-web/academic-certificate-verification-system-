@@ -1,4 +1,4 @@
-
+require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -21,6 +21,10 @@ const contract = new ethers.Contract(
     contractConfig.abi,
     provider
 );
+const signer = process.env.ADMIN_PRIVATE_KEY
+    ? new ethers.Wallet(process.env.ADMIN_PRIVATE_KEY, provider)
+    : null;
+const writeContract = signer ? contract.connect(signer) : null;
 
 mongoose.connect("mongodb://127.0.0.1:27017/certificateDB")
     .then(() => console.log("MongoDB connected successfully"))
@@ -40,9 +44,43 @@ app.get("/certificates", async (req, res) => {
 
 app.post("/certificates", async (req, res) => {
     try {
-        const saved = await new Certificate(req.body).save();
+        if (!writeContract) {
+            return res.status(500).json({ error: "ADMIN_PRIVATE_KEY is not set in .env" });
+        }
+        const b = req.body;
+        const certificateId = String(b.certificateId || "").trim();
+        const studentName = String(b.studentName || "").trim();
+        const course = String(b.course || "").trim();
+        if (!certificateId || !studentName || !course) {
+            return res.status(400).json({ error: "certificateId, studentName and course are required" });
+        }
+        const institution = String(b.institution || process.env.INSTITUTION_NAME || "Example Institute of Technology").trim();
+        const issueDate = b.issueDate || new Date().toISOString().slice(0, 10);
+
+        const certificateHash = ethers.keccak256(ethers.toUtf8Bytes(
+            [certificateId, studentName, course, institution, issueDate,
+                b.graduationYear || "", b.documentReference || ""].join("|")
+        ));
+
+        if (await Certificate.findOne({ certificateId })) {
+            return res.status(409).json({ error: "This Certificate ID is already saved" });
+        }
+        const onChain = await contract.certificates(certificateId);
+        if (onChain.issueDate !== 0n) {
+            return res.status(409).json({ error: "This Certificate ID is already on the blockchain" });
+        }
+
+        const tx = await writeContract.issueCertificate(certificateId, certificateHash);
+        await tx.wait();
+
+        const saved = await new Certificate({
+            ...b, certificateId, studentName, course, institution, issueDate,
+            certificateHash, status: "Valid"
+        }).save();
+
         res.status(201).json({
-            message: "Certificate added successfully",
+            message: "Certificate registered on the blockchain and saved",
+            transactionHash: tx.hash,
             certificate: saved
         });
     } catch (error) {

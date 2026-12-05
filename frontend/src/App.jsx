@@ -8,6 +8,67 @@ function App() {
   const [activePage, setActivePage] = useState("verify");
   const [certificateId, setCertificateId] = useState("");
   const [verifyState, setVerifyState] = useState(null);
+  const [form, setForm] = useState({
+    studentName: "",
+    certificateId: "",
+    course: "",
+    graduationYear: "",
+    documentReference: ""
+  });
+  const [issueState, setIssueState] = useState(null);
+  const [issuing, setIssuing] = useState(false);
+
+  const updateForm = (key) => (e) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const issueCertificate = async () => {
+    if (!form.studentName.trim() || !form.certificateId.trim() || !form.course.trim()) {
+      setIssueState({
+        type: "error",
+        title: "Missing details",
+        message: "Student name, Certificate ID and course are required."
+      });
+      return;
+    }
+
+    setIssuing(true);
+    setIssueState({
+      type: "demo",
+      title: "Registering...",
+      message: "Sending to the blockchain. This takes about 20-30 seconds."
+    });
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/certificates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form)
+      });
+      const data = await response.json();
+
+      if (response.ok) {
+        setIssueState({
+          type: "success",
+          title: "Certificate issued",
+          message: `Registered on the blockchain and saved. Transaction: ${data.transactionHash}`
+        });
+      } else {
+        setIssueState({
+          type: "error",
+          title: "Could not issue",
+          message: data.error || data.message || "Something went wrong."
+        });
+      }
+    } catch (error) {
+      setIssueState({
+        type: "error",
+        title: "Connection Error",
+        message: "Could not connect to the server."
+      });
+    } finally {
+      setIssuing(false);
+    }
+  };
 
   // REAL BLOCKCHAIN VERIFICATION THROUGH BACKEND
   const verifyCertificate = async () => {
@@ -119,8 +180,8 @@ function App() {
               {activePage === "verify"
                 ? "Verify Academic Certificate"
                 : activePage === "issue"
-                ? "Issue New Certificate"
-                : "Student Certificate"}
+                  ? "Issue New Certificate"
+                  : "Student Certificate"}
             </h2>
           </div>
 
@@ -262,49 +323,80 @@ function App() {
 
                 <label>
                   Student Name
-                  <input placeholder="Enter student name" />
+                  <input
+                    value={form.studentName}
+                    onChange={updateForm("studentName")}
+                    placeholder="Enter student name"
+                  />
                 </label>
 
                 <label>
                   Certificate ID
-                  <input placeholder="CERT-2027-00124" />
+                  <input
+                    value={form.certificateId}
+                    onChange={updateForm("certificateId")}
+                    placeholder="CERT-2027-00124"
+                  />
                 </label>
 
                 <label>
                   Degree / Course
-                  <input placeholder="B.Tech Computer Science" />
+                  <input
+                    value={form.course}
+                    onChange={updateForm("course")}
+                    placeholder="B.Tech Computer Science"
+                  />
                 </label>
 
                 <label>
                   Graduation Year
-                  <input placeholder="2027" />
+                  <input
+                    value={form.graduationYear}
+                    onChange={updateForm("graduationYear")}
+                    placeholder="2027"
+                  />
                 </label>
 
                 <label className="full">
                   Certificate / Document Reference
-                  <input placeholder="Upload or enter document reference" />
+                  <input
+                    value={form.documentReference}
+                    onChange={updateForm("documentReference")}
+                    placeholder="Upload or enter document reference"
+                  />
                 </label>
 
               </div>
 
+              {issueState && (
+                <div className={`result-box ${issueState.type}`}>
+                  <div className="result-icon">
+                    {issueState.type === "success" ? "✓" : "!"}
+                  </div>
+                  <div>
+                    <strong>{issueState.title}</strong>
+                    <p>{issueState.message}</p>
+                  </div>
+                </div>
+              )}
+
               <button
                 className="primary-btn wide"
-                disabled
-                title="Certificate issuance integration is pending"
+                onClick={issueCertificate}
+                disabled={issuing}
               >
                 Generate & Register Certificate →
               </button>
 
               <p className="backend-note">
-                Certificate issuance requires the authorised
-                institution wallet.
+                Certificates are registered on the blockchain by the
+                authorised institution wallet.
               </p>
 
             </div>
 
           </section>
         )}
-
         {/* STUDENT VIEW PAGE */}
         {activePage === "student" && (
           <section className="page">
